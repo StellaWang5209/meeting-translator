@@ -1,92 +1,121 @@
 # Meeting Translator Bridge
 
-一个可本地运行的 Chrome 插件，用于线上视频会议里的中英双向翻译，重点优化 Web3 开发者会议术语。
+Meeting Translator Bridge is a local Chrome extension and Node.js bridge service for Chinese-English meeting translation, Web3 terminology translation, and paragraph-by-paragraph web page translation.
 
-- 你说中文：插件录制你的麦克风，转写成中文，再翻译成英文，并用英文 TTS 音频作为会议麦克风输入。
-- 对方说英文：插件捕获当前会议标签页音频，转写成英文，再翻译成普通话中文，在页面右下角显示中文字幕。
-- 可选：把对方英文翻译成中文后在本机播放普通话语音。
-- 网页翻译：把当前网页可见正文逐段翻译成中文，并可一键恢复原文。
-- API key 只在本机 Node 服务里使用，不写入 Chrome 插件。
+项目目标是帮助中文母语的 Web3 开发者参加英文线上会议：你可以用中文表达，插件将内容翻译并合成为英文语音；对方的英文发言会被翻译成中文；普通网页内容也可以逐段翻译成中文。
 
-## 当前可用范围
+## Features
 
-这个项目是本地可运行版本，适合 Google Meet、Zoom Web、Teams Web 等浏览器会议页测试。不同会议网站对麦克风权限和设备流获取时机处理不一样，因此建议先启动插件，再进入会议页面。
+- **Chinese to English meeting speech**: captures local microphone audio, transcribes Mandarin Chinese, translates it into English, and generates English speech for the meeting page.
+- **English to Chinese meeting subtitles**: captures the active meeting tab audio, translates English speech into Mandarin Chinese, and shows subtitles in an on-page overlay.
+- **Optional Chinese playback**: plays the translated Chinese audio locally for incoming English speech.
+- **Web page paragraph translation**: translates visible text blocks on the current web page into Chinese, paragraph by paragraph.
+- **Restore original page text**: restores text changed by the current page translation session.
+- **Web3 glossary support**: includes common Web3 terms and supports custom glossary entries.
+- **Local API key handling**: keeps the OpenAI API key inside the local Node.js service, not inside the Chrome extension.
 
-浏览器扩展无法像系统级虚拟声卡那样保证覆盖所有桌面会议软件。如果你要在桌面版 Zoom/Telegram/Discord 里使用，需要再配系统虚拟声卡方案。
-
-## 环境要求
-
-- Google Chrome 或 Chromium
-- Node.js 20+
-- OpenAI API key
-- 麦克风权限
-
-## 安装步骤
-
-1. 克隆仓库：
-
-   ```bash
-   git clone https://github.com/StellaWang5209/meeting-translator.git
-   cd meeting-translator
-   ```
-
-2. 设置 OpenAI API key：
-
-   ```bash
-   export OPENAI_API_KEY="你的 OpenAI API key"
-   ```
-
-   也可以写进你自己的 shell 配置文件里，例如 `~/.bashrc`。不要把 key 提交到 GitHub。
-
-   如果你习惯用 `.env` 文件，可以复制模板：
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   然后编辑 `.env`，把 `OPENAI_API_KEY` 换成你自己的 key。本地服务启动时会自动读取 `.env`。
-
-3. 启动本地翻译桥接服务：
-
-   ```bash
-   npm start
-   ```
-
-   看到下面这行说明服务已启动：
-
-   ```text
-   Meeting translator bridge listening on http://127.0.0.1:8787
-   ```
-
-4. 安装 Chrome 插件：
-
-   - 打开 `chrome://extensions/`
-   - 打开右上角 `Developer mode`
-   - 点击 `Load unpacked`
-   - 选择本仓库目录，也就是 `meeting-translator`
-
-5. 使用：
-
-   - 打开你的线上会议网页
-   - 点击 Chrome 工具栏里的 `Meeting Translator`
-   - 确认 `Local bridge` 是 `http://127.0.0.1:8787`
-   - 按需在 `Custom glossary` 里添加专业术语
-   - 点击 `Start`
-   - 如果会议页已经加入会议，建议刷新页面后重新进入，让会议网站重新读取插件提供的麦克风流
-
-6. 翻译网页内容：
-
-   - 打开任意网页
-   - 点击 Chrome 工具栏里的 `Meeting Translator`
-   - 点击 `Translate page`
-   - 插件会把当前页面里的可见正文按文本块逐段翻译成中文
-   - 点击 `Restore` 可以恢复本次翻译前的原文
-
-## 自定义 Web3 术语
-
-在插件弹窗里按一行一个词写：
+## Architecture
 
 ```text
+Chrome extension
+  popup.html / popup.js       User controls
+  background.js               Extension message routing
+  content.js                  Page overlay and web page translation
+  page-bridge.js              Meeting page microphone/audio bridge
+  offscreen.js                Microphone capture for outgoing speech
+
+Local Node.js bridge
+  server.js                   OpenAI API calls for STT, translation, TTS, page translation
+```
+
+The Chrome extension communicates only with the local bridge service at `http://127.0.0.1:8787` by default. The bridge service calls OpenAI APIs for transcription, translation, and speech synthesis.
+
+## Requirements
+
+- Google Chrome or Chromium
+- Node.js 20 or later
+- OpenAI API key
+- Microphone permission in Chrome
+- A browser-based meeting page for meeting translation, such as Google Meet, Zoom Web, or Teams Web
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/StellaWang5209/meeting-translator.git
+cd meeting-translator
+```
+
+### 2. Configure the OpenAI API key
+
+Option A: export the key in your shell:
+
+```bash
+export OPENAI_API_KEY="your_openai_api_key_here"
+```
+
+Option B: use a local `.env` file:
+
+```bash
+cp .env.example .env
+```
+
+Then edit `.env`:
+
+```text
+OPENAI_API_KEY=your_openai_api_key_here
+```
+
+Do not commit `.env` or any real API key to GitHub.
+
+### 3. Start the local bridge
+
+```bash
+npm start
+```
+
+Expected output:
+
+```text
+Meeting translator bridge listening on http://127.0.0.1:8787
+```
+
+### 4. Load the Chrome extension
+
+1. Open `chrome://extensions/`.
+2. Enable `Developer mode`.
+3. Click `Load unpacked`.
+4. Select the `meeting-translator` repository folder.
+
+## Usage
+
+### Meeting translation
+
+1. Start the local bridge with `npm start`.
+2. Open your meeting page in Chrome.
+3. Click the `Meeting Translator` extension icon.
+4. Confirm that `Local bridge` is `http://127.0.0.1:8787`.
+5. Add custom Web3 terms in `Custom glossary` if needed.
+6. Click `Start`.
+7. If you already joined the meeting before starting the extension, refresh or re-enter the meeting so the page can request the translated microphone stream.
+
+### Web page translation
+
+1. Open any normal web page.
+2. Click the `Meeting Translator` extension icon.
+3. Click `Translate page`.
+4. The extension translates visible page text blocks into Chinese.
+5. Click `Restore` to restore the original text changed by this translation session.
+
+Chrome internal pages, the Chrome Web Store, and pages with strict extension restrictions may block content script injection.
+
+## Glossary
+
+Custom glossary entries use one entry per line:
+
+```text
+source term = preferred translation
 sequencer = sequencer
 account abstraction = account abstraction
 intent = intent
@@ -94,19 +123,33 @@ restaking = restaking
 parachain = parachain
 ```
 
-插件已经内置了一批常见 Web3 术语，包括：
+Built-in Web3 terms include:
 
 ```text
-smart contract, wallet, non-custodial, on-chain, Layer 1, Layer 2,
-rollup, zero-knowledge, EVM, RPC, validator, staking, restaking,
-bridge, cross-chain, MEV, gas, nonce, account abstraction, ERC-20,
-ERC-721, DEX, AMM, liquidity, slippage, finality, governance, DAO,
-tokenomics, airdrop, vesting, treasury, subgraph, indexer
+Web3, blockchain, smart contract, wallet, custody, non-custodial,
+on-chain, off-chain, Layer 1, Layer 2, rollup, zero-knowledge,
+EVM, RPC, node, validator, staking, restaking, bridge, cross-chain,
+MEV, gas, nonce, signer, seed phrase, account abstraction,
+ERC-20, ERC-721, ERC-1155, DEX, AMM, LP, liquidity, slippage,
+finality, settlement, governance, DAO, tokenomics, airdrop,
+vesting, cliff, treasury, subgraph, indexer, signature, proof,
+privacy, composability
 ```
 
-## 配置项
+## Configuration
 
-可以通过环境变量改默认模型：
+The local bridge supports these environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | Required | OpenAI API key used by the local bridge |
+| `MT_PORT` | `8787` | Local bridge port |
+| `MT_STT_MODEL` | `whisper-1` | Speech-to-text model |
+| `MT_TRANSLATE_MODEL` | `gpt-4o-mini` | Text translation model |
+| `MT_TTS_MODEL` | `tts-1` | Text-to-speech model |
+| `MT_TTS_VOICE` | `alloy` | TTS voice |
+
+Example:
 
 ```bash
 MT_PORT=8787 \
@@ -117,22 +160,36 @@ MT_TTS_VOICE=alloy \
 npm start
 ```
 
-## 故障排查
+## Limitations
 
-- `OPENAI_API_KEY is required.`：没有设置 API key。
-- 插件启动失败：确认本地服务已启动，并且弹窗里的地址是 `http://127.0.0.1:8787`。
-- 对方听不到英文：先点插件 `Start`，再进入或刷新会议页面，让网页重新请求麦克风。
-- 没有中文字幕：确认当前激活标签页就是会议页，并允许 Chrome 捕获标签页音频。
-- 网页没有被翻译：确认本地服务正在运行；Chrome 内置页面、扩展商店页面和部分安全限制很高的网站可能禁止内容脚本注入。
-- 延迟较高：当前按约 2.5 秒音频片段处理，真实延迟还取决于网络和 OpenAI API 响应速度。
+- This is a browser extension, not a system-level virtual audio driver.
+- Browser meeting pages differ in how and when they request microphone streams. Start the extension before joining a meeting for the best result.
+- Desktop meeting apps such as desktop Zoom, Discord, Telegram, or native Teams are outside the extension's direct control. Use a system virtual audio device if you need desktop-app support.
+- Live translation latency depends on audio chunk duration, network quality, and API response time.
+- Web page translation changes visible text nodes in the current page. Complex pages may update or replace content dynamically after translation.
 
-## 安全说明
+## Security and Privacy
 
-- 不要提交 `.env` 或任何包含 API key 的文件。
-- 本地服务只监听 `127.0.0.1`。
-- 会议音频会发送到 OpenAI API 做转写、翻译和语音合成。
+- The OpenAI API key is read by the local Node.js bridge only.
+- The Chrome extension does not store the API key.
+- The local bridge listens on `127.0.0.1` by default.
+- Meeting audio and page text sent for translation are processed by OpenAI APIs.
+- `.env` is ignored by Git. Use `.env.example` as a template only.
 
-## 开发检查
+## Troubleshooting
+
+| Problem | Suggested fix |
+| --- | --- |
+| `OPENAI_API_KEY is required.` | Set `OPENAI_API_KEY` with `export` or create `.env` from `.env.example`. |
+| Extension cannot connect | Confirm `npm start` is running and the popup uses `http://127.0.0.1:8787`. |
+| Other participants cannot hear English audio | Start the extension before joining, or refresh and rejoin the meeting page. |
+| No incoming Chinese subtitles | Make sure the active tab is the meeting tab and Chrome allows tab audio capture. |
+| Page translation does not run | Some restricted pages block content scripts; test on a normal web page. |
+| Translation quality is poor for domain terms | Add terms to `Custom glossary` in `source = translation` format. |
+
+## Development Checks
+
+Run syntax checks:
 
 ```bash
 node --check server.js
@@ -141,4 +198,16 @@ node --check content.js
 node --check page-bridge.js
 node --check offscreen.js
 node --check popup.js
+```
+
+Check repository status:
+
+```bash
+git status --short --branch
+```
+
+## Repository
+
+```text
+https://github.com/StellaWang5209/meeting-translator
 ```
