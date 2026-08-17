@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Meeting Translator Bridge",
+  "version": "0.1.0",
+  "description": "Live Chinese-English meeting translation for Chrome with Web3 terminology support.",
+  "action": {
+    "default_title": "Meeting Translator",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "offscreen",
+    "tabCapture"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8787/*",
+    "http://localhost:8787/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["page-bridge.js"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
