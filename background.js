@@ -73,6 +73,44 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "page:translate") {
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (!tab?.id) {
+        sendResponse({ ok: false, error: "No active tab found." });
+        return;
+      }
+      injectContent(tab.id).then(() => {
+        chrome.tabs.sendMessage(tab.id, {
+          type: "page:translate",
+          config: {
+            serverUrl: message.config?.serverUrl || DEFAULT_SERVER_URL,
+            glossary: message.config?.glossary || []
+          }
+        }).then(() => sendResponse({ ok: true })).catch((error) => {
+          sendResponse({ ok: false, error: error.message || String(error) });
+        });
+      }).catch((error) => {
+        sendResponse({ ok: false, error: error.message || String(error) });
+      });
+    });
+    return true;
+  }
+
+  if (message?.type === "page:restore") {
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (!tab?.id) {
+        sendResponse({ ok: false, error: "No active tab found." });
+        return;
+      }
+      chrome.tabs.sendMessage(tab.id, { type: "page:restore" }).then(() => {
+        sendResponse({ ok: true });
+      }).catch((error) => {
+        sendResponse({ ok: false, error: error.message || String(error) });
+      });
+    });
+    return true;
+  }
+
   if (message?.type === "translator:stop") {
     stopSession().then(() => sendResponse({ ok: true }));
     return true;

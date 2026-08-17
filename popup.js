@@ -22,6 +22,15 @@ function setStatus(text, active = false) {
   statePill.style.color = active ? "#a7f3d0" : "#cbd5e1";
 }
 
+function buildConfig() {
+  const customGlossary = parseCustomGlossary(glossaryInput.value);
+  return {
+    serverUrl: serverUrlInput.value.trim() || "http://127.0.0.1:8787",
+    glossary: [...DEFAULT_GLOSSARY, ...customGlossary],
+    playIncomingAudio: playIncomingAudioInput.checked
+  };
+}
+
 async function saveSettings() {
   await chrome.storage.local.set({
     serverUrl: serverUrlInput.value.trim(),
@@ -32,15 +41,9 @@ async function saveSettings() {
 
 document.getElementById("startBtn").addEventListener("click", async () => {
   await saveSettings();
-  const customGlossary = parseCustomGlossary(glossaryInput.value);
-  const stored = await chrome.storage.local.get("serverUrl");
   const resp = await chrome.runtime.sendMessage({
     type: "translator:start",
-    config: {
-      serverUrl: stored.serverUrl || serverUrlInput.value.trim(),
-      glossary: [...DEFAULT_GLOSSARY, ...customGlossary],
-      playIncomingAudio: playIncomingAudioInput.checked
-    }
+    config: buildConfig()
   });
   setStatus(resp?.ok ? "Live" : (resp?.error || "Start failed"), Boolean(resp?.ok));
 });
@@ -48,6 +51,37 @@ document.getElementById("startBtn").addEventListener("click", async () => {
 document.getElementById("stopBtn").addEventListener("click", async () => {
   const resp = await chrome.runtime.sendMessage({ type: "translator:stop" });
   setStatus(resp?.ok ? "Stopped" : (resp?.error || "Stop failed"), false);
+});
+
+document.getElementById("translatePageBtn").addEventListener("click", async () => {
+  await saveSettings();
+  setStatus("Translating page...", true);
+  const resp = await chrome.runtime.sendMessage({
+    type: "page:translate",
+    config: buildConfig()
+  });
+  if (!resp?.ok) {
+    setStatus(resp?.error || "Page translation failed", false);
+  }
+});
+
+document.getElementById("restorePageBtn").addEventListener("click", async () => {
+  const resp = await chrome.runtime.sendMessage({ type: "page:restore" });
+  setStatus(resp?.ok ? "Restore requested." : (resp?.error || "Restore failed"), false);
+});
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "page:translate-result") {
+    if (message.ok) {
+      setStatus(`Translated ${message.count || 0} blocks.`, false);
+    } else {
+      setStatus(`${message.error || "Page translation failed"} (${message.count || 0} blocks done)`, false);
+    }
+  }
+
+  if (message?.type === "page:restore-result") {
+    setStatus(`Restored ${message.count || 0} blocks.`, false);
+  }
 });
 
 serverUrlInput.addEventListener("change", saveSettings);

@@ -130,6 +130,52 @@ async function translateText(direction, transcript, glossary) {
   return data?.choices?.[0]?.message?.content?.trim() || "";
 }
 
+async function translateParagraphsToChinese(paragraphs, glossary) {
+  const items = paragraphs
+    .filter((item) => item && Number.isInteger(item.id) && typeof item.text === "string")
+    .map((item) => ({
+      id: item.id,
+      text: item.text.slice(0, 4000)
+    }));
+  if (!items.length) return [];
+
+  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      model: TRANSLATE_MODEL,
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "You translate visible web page content into standard Mandarin Chinese.",
+            "Translate each item independently and preserve the original meaning, numbers, URLs, tickers, code symbols, contract addresses, hashes, product names, and Web3 terms.",
+            "Do not add explanations.",
+            "Return JSON only in this shape: {\"items\":[{\"id\":1,\"translation\":\"...\"}]}",
+            `Glossary:\n${glossaryBlock(glossary)}`
+          ].join("\n")
+        },
+        {
+          role: "user",
+          content: JSON.stringify({ items })
+        }
+      ]
+    })
+  });
+  if (!resp.ok) {
+    throw new Error(`Page translation failed: ${resp.status} ${await resp.text()}`);
+  }
+  const data = await resp.json();
+  const content = data?.choices?.[0]?.message?.content || "{}";
+  const parsed = JSON.parse(content);
+  return Array.isArray(parsed.items) ? parsed.items : [];
+}
+
 async function synthesize(text) {
   const resp = await fetch("https://api.openai.com/v1/audio/speech", {
     method: "POST",
@@ -177,6 +223,18 @@ async function handleTranslate(req, res) {
   }
 }
 
+async function handleTranslatePage(req, res) {
+  try {
+    const body = await readJson(req);
+    const glossary = Array.isArray(body.glossary) ? body.glossary : [];
+    const paragraphs = Array.isArray(body.paragraphs) ? body.paragraphs : [];
+    const items = await translateParagraphsToChinese(paragraphs, glossary);
+    json(res, 200, { items });
+  } catch (error) {
+    json(res, 500, { error: error.message || String(error) });
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   cors(res);
   if (req.method === "OPTIONS") {
@@ -186,6 +244,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "POST" && req.url === "/api/translate") {
     await handleTranslate(req, res);
+    return;
+  }
+  if (req.method === "POST" && req.url === "/api/translate-page") {
+    await handleTranslatePage(req, res);
     return;
   }
   if (req.method === "GET" && req.url === "/health") {

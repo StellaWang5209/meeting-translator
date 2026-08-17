@@ -5,7 +5,11 @@
   const state = {
     active: false,
     config: null,
-    status: "Idle"
+    status: "Idle",
+    pageTranslationActive: false,
+    pageTranslationAbort: false,
+    nextNodeId: 1,
+    translatedNodes: new Map()
   };
 
   const style = document.createElement("style");
@@ -108,6 +112,117 @@
     (document.head || document.documentElement).appendChild(script);
   }
 
+  function isVisibleElement(element) {
+    const style = window.getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      return false;
+    }
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function shouldSkipTextNode(node) {
+    const parent = node.parentElement;
+    if (!parent) return true;
+    if (root.contains(parent)) return true;
+    if (parent.closest("script, style, noscript, textarea, input, select, option, code, pre, svg, canvas")) {
+      return true;
+    }
+    if (!isVisibleElement(parent)) return true;
+    const text = node.nodeValue.replace(/\s+/g, " ").trim();
+    if (text.length < 18) return true;
+    if (/^[\d\s.,:;!?()[\]{}'"`~@#$%^&*+=|\\/<>_-]+$/.test(text)) return true;
+    return false;
+  }
+
+  function collectTextNodes(limit = 80) {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode(node) {
+          return shouldSkipTextNode(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        }
+      }
+    );
+    const items = [];
+    let node;
+    while ((node = walker.nextNode()) && items.length < limit) {
+      if (!state.translatedNodes.has(node)) {
+        const id = state.nextNodeId++;
+        items.push({
+          id,
+          text: node.nodeValue.replace(/\s+/g, " ").trim(),
+          node
+        });
+      }
+    }
+    return items;
+  }
+
+  function applyPageTranslations(sourceItems, translations) {
+    const byId = new Map(translations.map((item) => [item.id, item.translation]));
+    let applied = 0;
+    for (const item of sourceItems) {
+      const translation = byId.get(item.id);
+      if (!translation || !item.node.isConnected) continue;
+      state.translatedNodes.set(item.node, item.node.nodeValue);
+      item.node.nodeValue = translation;
+      applied += 1;
+    }
+    return applied;
+  }
+
+  async function translateCurrentPage(config) {
+    if (state.pageTranslationActive) return { ok: false, error: "Page translation is already running." };
+    state.pageTranslationActive = true;
+    state.pageTranslationAbort = false;
+    setStatus("Page", true);
+    let total = 0;
+    try {
+      while (!state.pageTranslationAbort) {
+        const sourceItems = collectTextNodes(60);
+        if (!sourceItems.length) break;
+        const resp = await fetch(`${config.serverUrl}/api/translate-page`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            glossary: config.glossary || [],
+            paragraphs: sourceItems.map(({ id, text }) => ({ id, text }))
+          })
+        });
+        if (!resp.ok) {
+          throw new Error(`Page translation failed: ${resp.status}`);
+        }
+        const data = await resp.json();
+        if (state.pageTranslationAbort) break;
+        total += applyPageTranslations(sourceItems, data.items || []);
+        setStatus(`Page ${total}`, true);
+        if (sourceItems.length < 60) break;
+      }
+      return { ok: true, count: total };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error), count: total };
+    } finally {
+      state.pageTranslationActive = false;
+      if (!state.active) setStatus("Idle", false);
+    }
+  }
+
+  function restorePageText() {
+    let count = 0;
+    for (const [node, original] of state.translatedNodes.entries()) {
+      if (node.isConnected) {
+        node.nodeValue = original;
+        count += 1;
+      }
+    }
+    state.translatedNodes.clear();
+    state.pageTranslationAbort = true;
+    state.pageTranslationActive = false;
+    return count;
+  }
+
   injectPageBridge();
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -158,6 +273,17 @@
         audioBase64: message.audioBase64,
         mimeType: message.mimeType
       }, "*");
+    }
+
+    if (message?.type === "page:translate") {
+      translateCurrentPage(message.config).then((result) => {
+        chrome.runtime.sendMessage({ type: "page:translate-result", ...result }).catch(() => {});
+      });
+    }
+
+    if (message?.type === "page:restore") {
+      const count = restorePageText();
+      chrome.runtime.sendMessage({ type: "page:restore-result", ok: true, count }).catch(() => {});
     }
   });
 
